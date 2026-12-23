@@ -528,9 +528,17 @@ footer{background:var(--navy-950);color:#aab7d0;padding:56px 24px 28px}
 .cbp.open{opacity:1;visibility:visible;transition:opacity .2s}
 .cbp-box{position:relative;background:#fff;width:100%;max-width:640px;border-radius:24px 24px 0 0;max-height:92vh;max-height:92dvh;overflow-y:auto;padding:20px 18px calc(20px + env(safe-area-inset-bottom));transform:translateY(30px);transition:transform .25s}
 .cbp.open .cbp-box{transform:none}
-.cbp-x{position:absolute;top:14px;right:14px}
-.cbp-in{display:grid;grid-template-columns:150px 1fr;gap:18px}
-.cbp-in img{width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:14px;background:var(--navy-900)}
+.cbp-x{position:absolute;top:14px;right:14px;z-index:4;box-shadow:0 4px 14px rgba(7,22,52,.3)}
+.cbp-in{display:grid;grid-template-columns:240px 1fr;gap:20px}
+.cbp-main{position:relative;display:block;width:100%;border-radius:14px;overflow:hidden;background:var(--navy-900);cursor:zoom-in}
+.cbp-main img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover}
+.cbp-zoom{position:absolute;right:8px;bottom:8px;display:inline-flex;align-items:center;gap:6px;background:rgba(7,22,52,.78);color:#fff;font-size:12px;font-weight:700;padding:6px 10px;border-radius:999px}
+.cbp-zoom .ic{width:15px;height:15px}
+.cbp-th{display:flex;gap:6px;margin-top:8px;overflow-x:auto}
+.cbp-th button{width:46px;height:56px;border-radius:8px;overflow:hidden;border:2px solid transparent;opacity:.65;flex:none;background:var(--navy-900)}
+.cbp-th button.on{border-color:var(--blue);opacity:1}
+.cbp-th img{width:100%;height:100%;object-fit:cover}
+.cbp-desc{color:var(--mut);font-size:15px;line-height:1.5;margin:-4px 0 14px;white-space:pre-line}
 .cbp-in small{color:var(--blue);font-weight:700;font-size:13px}
 .cbp-in h4{font-family:var(--display);font-stretch:110%;font-weight:800;font-size:22px;line-height:1.1;margin:2px 40px 12px 0}
 .cbp-in label{font-weight:700;font-size:15px}
@@ -546,7 +554,8 @@ footer{background:var(--navy-950);color:#aab7d0;padding:56px 24px 28px}
   .slot{min-height:64px;padding:6px}
   .slot img{width:38px;height:48px}
   .slot.vacio{min-height:52px}
-  .cbp-in{grid-template-columns:110px 1fr;gap:14px}
+  .cbp-in{grid-template-columns:1fr;gap:14px}
+  .cbp-main img{aspect-ratio:auto;height:min(46vh,420px);height:min(46dvh,420px);object-fit:contain}
   .cbp-in h4{font-size:19px}
   .cb-foot .btn{padding:14px 18px}
 }
@@ -829,10 +838,14 @@ footer{background:var(--navy-950);color:#aab7d0;padding:56px 24px 28px}
   <div class="cbp-box">
     <button class="x cbp-x" id="cbpClose" aria-label="Cerrar"><svg class="ic"><use href="#i-x"/></svg></button>
     <div class="cbp-in">
-      <img id="cbpImg" alt="">
+      <div class="cbp-gal">
+        <button class="cbp-main" id="cbpMain" type="button" aria-label="Ver la foto en grande con zoom"><img id="cbpImg" alt=""><span class="cbp-zoom"><svg class="ic"><use href="#i-zoom"/></svg>Zoom</span></button>
+        <div class="cbp-th" id="cbpTh"></div>
+      </div>
       <div>
         <small id="cbpCat"></small>
         <h4 id="cbpT"></h4>
+        <p class="cbp-desc" id="cbpDesc" hidden></p>
         <div id="cbpColBox"><label>Color: <span id="cbpColName"></span></label><div class="colors" id="cbpCols"></div></div>
         <label>Talla</label>
         <div class="sizes" id="cbpSizes"></div>
@@ -1460,14 +1473,17 @@ function lbZoomAt(ns, px, py, anim){
 }
 function lbShow(i){
   const n = lbFotos.length; li = (i + n) % n;
-  lbImg.dataset.fb = ''; lbImg.src = lbFotos[li]; lbImg.alt = current ? `${current.nombre}, foto ${li + 1}` : '';
+  lbImg.dataset.fb = ''; lbImg.src = lbFotos[li]; lbImg.alt = lbNom ? `${lbNom}, foto ${li + 1}` : '';
   ls = 1; ltx = lty = 0; lbApply(false);
   $('#lbCount').textContent = `${li + 1} / ${n}`;
   $$('#lbThumbs button').forEach((b, k) => b.classList.toggle('on', k === li));
 }
-function abrirLb(i){
-  if (!current) return;
-  lbFotos = galFotos.length ? galFotos : fotosDe(current);
+let lbNom = '', lbDesdeModal = true;
+function abrirLb(i, fotos, nom){
+  if (!fotos && !current) return;
+  lbDesdeModal = !fotos;
+  lbFotos = fotos || (galFotos.length ? galFotos : fotosDe(current));
+  lbNom = nom || (current ? current.nombre : '');
   lb.classList.toggle('single', lbFotos.length < 2);
   $('#lbThumbs').innerHTML = lbFotos.map((u, k) => `<button data-k="${k}" aria-label="Ver foto ${k + 1}"><img src="${esc(u)}" alt="" draggable="false"></button>`).join('');
   lb.classList.add('open'); lbShow(i);
@@ -1476,7 +1492,7 @@ function abrirLb(i){
 function cerrarLb(desdeAtras){
   if (!lb.classList.contains('open')) return;
   lb.classList.remove('open');
-  setGal(li);
+  if (lbDesdeModal) setGal(li);
   if (lbHist && !desdeAtras) { lbHist = false; try { history.back(); } catch {} } else lbHist = false;
 }
 window.addEventListener('popstate', () => { if (lb.classList.contains('open')) cerrarLb(true); });
@@ -1631,12 +1647,14 @@ document.addEventListener('keydown', e => {
 /* cada combo trae sus propias prendas (con fotos, tallas y colores), independientes del catálogo */
 const itemsDe = (lista, etiqueta) => (Array.isArray(lista) ? lista : [])
   .map(it => {
+    /* producto del catálogo: se usa tal cual (fotos, tallas agotadas, colores, descripción) */
+    if (it && it.ref) { const p = productos.find(x => x.id === it.ref); return p && !agotado(p) ? p : null; }
     if (!it || !it.id || it.disponible === false || !(it.tallas || []).length) return null;
     const cols = (it.colores || []).map(c => ({n: c.n, h: c.h, fotos: /^https:\/\//i.test(c.foto || '') ? [c.foto] : []}));
     const gen = (it.fotos || []).filter(Boolean), img = gen.length ? gen : cols.flatMap(c => c.fotos);
     if (!img.length) return null;
     /* cada color puede tener su propia foto: al elegirlo se muestra esa foto */
-    return {id: it.id, nombre: it.nombre, imagenes: img, tallas: it.tallas, tallasAgotadas: [], colores: cols, categoria: etiqueta};
+    return {id: it.id, nombre: it.nombre, descripcion: it.descripcion || '', imagenes: img, tallas: it.tallas, tallasAgotadas: [], colores: cols, categoria: etiqueta};
   }).filter(Boolean);
 const opcionesCombo = c => itemsDe(c.opciones, 'Prenda del combo');
 const regalosCombo = c => c.regalo && c.regalo.activo ? itemsDe(c.regalo.opciones, 'Regalo') : [];
@@ -1772,17 +1790,20 @@ function sumarAlCombo(p, talla, color){
 function abrirPick(id, verTalla, verColor){
   const p = (cbPaso === 'regalo' ? regalosCombo(cbC) : opcionesCombo(cbC)).find(x => x.id === id); if (!p) return;
   const disp = disponiblesDe(p), co = coloresDe(p), soloVer = verTalla !== undefined;
-  if (!soloVer && disp.length === 1 && co.length <= 1) return sumarAlCombo(p, disp[0], co[0]?.n);
-  pkP = p; pkTalla = soloVer && disp.includes(verTalla) ? verTalla : disp.length === 1 ? disp[0] : null;
+  pkFi = 0; pkP = p; pkTalla = soloVer && disp.includes(verTalla) ? verTalla : disp.length === 1 ? disp[0] : null;
   pkColor = (soloVer && co.find(c => c.n === verColor) || co[0])?.n || null;
   $('#cbpCat').textContent = catDe(p); $('#cbpT').textContent = p.nombre;
   $('#cbpColBox').hidden = !co.length;
   pintarPick();
   $('#cbp').classList.add('open'); setTimeout(() => $('#cbpClose').focus(), 60);
 }
+let pkFi = 0;
 function pintarPick(){
-  const p = pkP, tl = tallasDe(p), disp = disponiblesDe(p), co = coloresDe(p);
-  $('#cbpImg').src = fotosColor(p, pkColor)[0]; $('#cbpImg').alt = p.nombre + (pkColor ? ' ' + pkColor : '');
+  const p = pkP, tl = tallasDe(p), disp = disponiblesDe(p), co = coloresDe(p), fo = fotosColor(p, pkColor);
+  if (pkFi >= fo.length) pkFi = 0;
+  $('#cbpImg').src = fo[pkFi]; $('#cbpImg').alt = p.nombre + (pkColor ? ' ' + pkColor : '');
+  $('#cbpTh').innerHTML = fo.length > 1 ? fo.map((u, k) => `<button type="button" data-pkf="${k}" class="${k === pkFi ? 'on' : ''}" aria-label="Ver foto ${k + 1}"><img src="${esc(u)}" alt=""></button>`).join('') : '';
+  $('#cbpDesc').textContent = p.descripcion || ''; $('#cbpDesc').hidden = !p.descripcion;
   $('#cbpCols').innerHTML = co.map(c => `<button class="color ${c.n === pkColor ? 'on' : ''}" data-pkc="${esc(c.n)}" aria-pressed="${c.n === pkColor}" type="button"><i style="background:${c.h}"></i>${esc(c.n)}</button>`).join('');
   $('#cbpColName').textContent = pkColor || '';
   $('#cbpSizes').innerHTML = tl.map(t => disp.includes(t)
@@ -1796,12 +1817,14 @@ function cerrarPick(){ $('#cbp').classList.remove('open'); pkP = null; }
 $('#cbpClose').onclick = cerrarPick;
 $('#cbp').addEventListener('click', e => {
   if (e.target.id === 'cbp') return cerrarPick();
-  const c = e.target.closest('[data-pkc]'); if (c) { pkColor = c.dataset.pkc; return pintarPick(); }
+  const c = e.target.closest('[data-pkc]'); if (c) { pkColor = c.dataset.pkc; pkFi = 0; return pintarPick(); }
+  const f = e.target.closest('[data-pkf]'); if (f) { pkFi = +f.dataset.pkf; return pintarPick(); }
+  if (e.target.closest('#cbpMain') && pkP) return abrirLb(pkFi, fotosColor(pkP, pkColor), pkP.nombre + (pkColor ? ' ' + pkColor : ''));
   const t = e.target.closest('[data-pks]'); if (t) { pkTalla = t.dataset.pks; return pintarPick(); }
 });
 $('#cbpAdd').onclick = () => { if (!pkP || !pkTalla) return; if (sumarAlCombo(pkP, pkTalla, pkColor)) cerrarPick(); };
 document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
+  if (e.key !== 'Escape' || lb.classList.contains('open')) return;
   if ($('#cbp').classList.contains('open')) { e.stopImmediatePropagation(); cerrarPick(); }
   else if ($('#cb').classList.contains('open')) { e.stopImmediatePropagation(); cerrarArmador(); }
 }, true);
