@@ -1169,7 +1169,9 @@ const hexOk = h => /^#[0-9a-f]{3,8}$/i.test(h || '') ? h : '#cccccc';
 const coloresDe = p => (Array.isArray(p.colores) ? p.colores : []).filter(c => c && c.n).map(c => ({n: String(c.n), h: hexOk(c.h), fotos: (Array.isArray(c.fotos) ? c.fotos : []).filter(u => /^https:\/\//i.test(u || '')).slice(0, 10)}));
 /* fotos del color elegido; si ese color no tiene fotos propias, las generales */
 const fotosColor = (p, color) => { const c = coloresDe(p).find(x => x.n === color); return c && c.fotos.length ? c.fotos : fotosDe(p); };
-const enlaceDe = (id, color) => location.origin + location.pathname + '?p=' + encodeURIComponent(id) + (color ? '&c=' + encodeURIComponent(color) : '');
+const enlaceDe = (id, color, talla) => location.origin + location.pathname + '?p=' + encodeURIComponent(id) + (color ? '&c=' + encodeURIComponent(color) : '') + (talla ? '&t=' + encodeURIComponent(talla) : '');
+/* enlace a una prenda elegida dentro de un combo, con su talla y color */
+const enlaceItemCombo = (comboId, x) => location.origin + location.pathname + '?combo=' + encodeURIComponent(comboId) + '&item=' + encodeURIComponent(x.id) + (x.talla ? '&t=' + encodeURIComponent(x.talla) : '') + (x.color ? '&c=' + encodeURIComponent(x.color) : '');
 const antes = p => Number(p.precioAnterior || p.precioAntes || p.precioOriginal || 0);
 const descuento = p => { const a = antes(p), n = Number(p.precio) || 0; return a > n && n > 0 ? Math.round((1 - n/a)*100) : 0; };
 
@@ -1201,11 +1203,21 @@ async function cargar(){
   }
   $('#demoNote').hidden = !usandoDemo;
   buildChips(); render(); pintarCombosTienda();
-  const pcb = new URLSearchParams(location.search).get('combo');
-  if (pcb && combosVisibles().some(c => c.id === pcb)) { $('#catalogo').scrollIntoView(); setTimeout(() => abrirArmador(pcb), 350); }
-  /* enlace directo a un producto: ...?p=ID */
   const prm = new URLSearchParams(location.search), pid = prm.get('p');
-  if (pid && productos.some(x => x.id === pid)) { $('#catalogo').scrollIntoView(); setTimeout(() => openModal(pid, prm.get('c')), 350); }
+  const pcb = prm.get('combo'), pit = prm.get('item');
+  if (pcb && combosVisibles().some(c => c.id === pcb)) {
+    $('#catalogo').scrollIntoView();
+    setTimeout(() => {
+      abrirArmador(pcb);
+      /* enlace a una prenda del combo: se abre con la talla y el color que eligió el cliente */
+      if (pit) {
+        const esReg = regalosCombo(cbC).some(x => x.id === pit);
+        if (esReg || opcionesCombo(cbC).some(x => x.id === pit)) { if (esReg) irPaso('regalo'); abrirPick(pit, prm.get('t') || '', prm.get('c') || ''); }
+      }
+    }, 350);
+  }
+  /* enlace directo a un producto: ...?p=ID&c=COLOR&t=TALLA */
+  if (pid && productos.some(x => x.id === pid)) { $('#catalogo').scrollIntoView(); setTimeout(() => openModal(pid, prm.get('c'), prm.get('t')), 350); }
 }
 
 /* ---------- ajustes que se cambian desde el panel ---------- */
@@ -1368,11 +1380,11 @@ function galeria(fo){
   $('.gal').classList.toggle('single', gn < 2);
   setGal(0);
 }
-function openModal(id, color){
+function openModal(id, color, talla){
   const p = productos.find(x => x.id === id); if (!p) return;
   current = p;
   const tl = tallasDe(p), disp = disponiblesDe(p), co = coloresDe(p), out = agotado(p);
-  currentSize = disp.includes('M') ? 'M' : (disp[0] || null);
+  currentSize = talla && disp.includes(talla) ? talla : disp.includes('M') ? 'M' : (disp[0] || null);
   currentColor = (co.find(c => c.n === color) || co[0])?.n || null;
   galFotos = []; galeria(fotosColor(p, currentColor));
   $('#mCat').textContent = catDe(p);
@@ -1531,10 +1543,10 @@ $('#mAdd').onclick = () => { if (!currentSize) return; addToCart(current.id, cur
 $('#mWa').onclick = () => {
   const det = [currentSize ? `talla ${currentSize}` : '', currentColor ? `color ${currentColor}` : ''].filter(Boolean).join(', ');
   if (agotado(current)) wa(`Hola Lucada Sport, ¿cuándo vuelve a estar disponible ${current.nombre}?\n${enlaceDe(current.id)}`);
-  else wa(`Hola Lucada Sport, me interesa: ${current.nombre} (${det}) - ${money(current.precio)}\n${enlaceDe(current.id, currentColor)}`);
+  else wa(`Hola Lucada Sport, me interesa: ${current.nombre} (${det}) - ${money(current.precio)}\n${enlaceDe(current.id, currentColor, currentSize)}`);
 };
 $('#mShare').onclick = async () => {
-  const url = enlaceDe(current.id, currentColor);
+  const url = enlaceDe(current.id, currentColor, currentSize);
   if (navigator.share) { try { await navigator.share({title: current.nombre + ' | Lucada Sport', text: `${current.nombre} - ${money(current.precio)}`, url}); return; } catch (er) { if (er && er.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(url); toast('Enlace copiado'); } catch { prompt('Copia este enlace:', url); }
 };
@@ -1735,7 +1747,7 @@ $('#cbIn').addEventListener('click', e => {
   const go = e.target.closest('[data-cbgo]'); if (go) { if (go.dataset.cbgo === 'regalo') cbSinRegalo = false; return irPaso(go.dataset.cbgo); }
   if (e.target.closest('#cbWa')) {
     const {items, regalo} = itemsCombo();
-    wa(`Hola Lucada Sport, quiero este combo:\n\n${lineaPedido({tipo: 'combo', qty: 1, nombre: 'Combo: ' + cbC.nombre, precio: cbC.precio, items, regalo})}\n\n*Total: ${money(cbC.precio)}*\n${enlaceCombo(cbC.id)}`);
+    wa(`Hola Lucada Sport, quiero este combo:\n\n${lineaPedido({tipo: 'combo', comboId: cbC.id, qty: 1, nombre: 'Combo: ' + cbC.nombre, precio: cbC.precio, items, regalo})}\n\n*Total: ${money(cbC.precio)}*\n${enlaceCombo(cbC.id)}`);
   }
 });
 
@@ -1751,11 +1763,12 @@ function sumarAlCombo(p, talla, color){
   if (lleno) { const l = pasosCombo(); setTimeout(() => { if ($('#cb').classList.contains('open') && cbSel[cbPaso] === sel) irPaso(l[l.indexOf(cbPaso) + 1]); }, 650); }
   return true;
 }
-function abrirPick(id){
+function abrirPick(id, verTalla, verColor){
   const p = (cbPaso === 'regalo' ? regalosCombo(cbC) : opcionesCombo(cbC)).find(x => x.id === id); if (!p) return;
-  const disp = disponiblesDe(p), co = coloresDe(p);
-  if (disp.length === 1 && co.length <= 1) return sumarAlCombo(p, disp[0], co[0]?.n);
-  pkP = p; pkTalla = disp.length === 1 ? disp[0] : null; pkColor = co[0]?.n || null;
+  const disp = disponiblesDe(p), co = coloresDe(p), soloVer = verTalla !== undefined;
+  if (!soloVer && disp.length === 1 && co.length <= 1) return sumarAlCombo(p, disp[0], co[0]?.n);
+  pkP = p; pkTalla = soloVer && disp.includes(verTalla) ? verTalla : disp.length === 1 ? disp[0] : null;
+  pkColor = (soloVer && co.find(c => c.n === verColor) || co[0])?.n || null;
   $('#cbpCat').textContent = catDe(p); $('#cbpT').textContent = p.nombre;
   $('#cbpColBox').hidden = !co.length;
   pintarPick();
@@ -1790,10 +1803,10 @@ document.addEventListener('keydown', e => {
 /* línea de cada producto o combo en el mensaje de WhatsApp */
 function lineaPedido(i){
   if (i.tipo === 'combo') {
-    const d = x => `   - ${x.nombre} (talla ${x.talla}${x.color ? ', ' + x.color : ''})`;
-    return [`• ${i.qty}x ${i.nombre} - ${money(i.precio * i.qty)}`, ...(i.items || []).map(d), ...(i.regalo || []).map(x => d(x).replace('   - ', '   - REGALO: '))].join('\n');
+    const d = (x, pre = '') => `   - ${pre}${x.nombre} (talla ${x.talla}${x.color ? ', ' + x.color : ''})` + (i.comboId && x.id ? `\n     ${enlaceItemCombo(i.comboId, x)}` : '');
+    return [`• ${i.qty}x ${i.nombre} - ${money(i.precio * i.qty)}`, ...(i.items || []).map(x => d(x)), ...(i.regalo || []).map(x => d(x, 'REGALO: '))].join('\n');
   }
-  return `• ${i.qty}x ${i.nombre} (talla ${i.talla}${i.color ? ', ' + i.color : ''}) - ${money(i.precio*i.qty)}`;
+  return `• ${i.qty}x ${i.nombre} (talla ${i.talla}${i.color ? ', ' + i.color : ''}) - ${money(i.precio*i.qty)}` + (i.id ? `\n  ${enlaceDe(i.id, i.color, i.talla)}` : '');
 }
 
 renderCart();
