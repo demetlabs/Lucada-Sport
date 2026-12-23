@@ -1616,33 +1616,29 @@ document.addEventListener('keydown', e => {
 });
 
 /* =================== COMBOS DE OFERTA =================== */
-const mismoTexto = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
-const disponibleCombo = p => p && p.visible !== false && !agotado(p);
-function prendasCombo(regla){
-  if (!regla) return [];
-  const l = regla.modo === 'prod'
-    ? (regla.productos || []).map(id => productos.find(p => p.id === id)).filter(Boolean)
-    : productos.filter(p => (regla.categorias || []).some(c => mismoTexto(catDe(p), c)));
-  return l.filter(disponibleCombo);
-}
-const tieneRegalo = c => !!(c.regalo && c.regalo.activo && prendasCombo(c.regalo).length);
-const combosVisibles = () => usandoDemo ? [] : combos.filter(c => prendasCombo(c.prendas).length);
+/* cada combo trae sus propias prendas (con fotos, tallas y colores), independientes del catálogo */
+const itemsDe = (lista, etiqueta) => (Array.isArray(lista) ? lista : [])
+  .filter(it => it && it.id && it.disponible !== false && (it.fotos || []).length && (it.tallas || []).length)
+  .map(it => ({id: it.id, nombre: it.nombre, imagenes: it.fotos, tallas: it.tallas, tallasAgotadas: [], colores: (it.colores || []).map(c => ({n: c.n, h: c.h})), categoria: etiqueta}));
+const opcionesCombo = c => itemsDe(c.opciones, 'Prenda del combo');
+const regalosCombo = c => c.regalo && c.regalo.activo ? itemsDe(c.regalo.opciones, 'Regalo') : [];
+const tieneRegalo = c => regalosCombo(c).length > 0;
+const combosVisibles = () => usandoDemo ? [] : combos.filter(c => opcionesCombo(c).length);
 const textoRegalo = c => c.regalo.texto || `${c.regalo.cantidad || 1} ${(c.regalo.cantidad || 1) > 1 ? 'prendas' : 'prenda'} de regalo`;
 const enlaceCombo = id => location.origin + location.pathname + '?combo=' + encodeURIComponent(id);
 function pintarCombosTienda(){
   const l = combosVisibles();
   $('#combos').hidden = !l.length;
   $('#comboGrid').innerHTML = l.map(c => {
-    const pr = prendasCombo(c.prendas), fo = c.imagen ? [safeUrl(c.imagen)] : pr.slice(0, 3).map(p => fotosDe(p)[0]);
+    const pr = opcionesCombo(c), fo = c.imagen ? [safeUrl(c.imagen)] : pr.slice(0, 3).map(p => fotosDe(p)[0]);
     const ant = Number(c.precioAntes) > Number(c.precio) ? Number(c.precioAntes) : 0, off = ant ? Math.round((1 - c.precio / ant) * 100) : 0;
-    const que = c.prendas.modo === 'prod' ? 'los modelos de esta oferta' : (c.prendas.categorias || []).join(', ');
     return `<article class="ccard" data-combo="${esc(c.id)}">
       <div class="cc-img ${fo.length === 1 ? 'uno' : fo.length === 2 ? 'dos' : ''}">${fo.map(u => `<img src="${esc(u)}" alt="" loading="lazy">`).join('')}
         <div class="cc-tags"><span>Combo</span>${off ? `<span class="off">-${off}%</span>` : ''}${tieneRegalo(c) ? '<span class="gift">+ Regalo</span>' : ''}</div></div>
       <div class="cc-body">
         <h4>${esc(c.nombre)}</h4>${c.descripcion ? `<p>${esc(c.descripcion)}</p>` : ''}
         <ul class="cc-info">
-          <li><svg class="ic"><use href="#i-check"/></svg><span>Elige ${c.cantidad} ${c.cantidad > 1 ? 'prendas' : 'prenda'} de ${esc(que)}</span></li>
+          <li><svg class="ic"><use href="#i-check"/></svg><span>Elige ${c.cantidad} ${c.cantidad > 1 ? 'prendas' : 'prenda'}${pr.length > 1 ? ` entre ${pr.length} modelos` : ''}, con tu talla y color</span></li>
           ${tieneRegalo(c) ? `<li class="gift"><svg class="ic"><use href="#i-gift"/></svg><span>+ ${esc(textoRegalo(c))} (tú eliges)</span></li>` : ''}
         </ul>
         <div class="cc-foot"><div><span class="precio">${money(c.precio)}</span>${ant ? `<s>${money(ant)}</s>` : ''}</div><button class="btn btn-navy" type="button">Armar mi combo</button></div>
@@ -1683,7 +1679,7 @@ function pintarArmador(){
   $('#cbPrice').textContent = money(cbC.precio);
   const nx = $('#cbNext');
   if (cbPaso === 'resumen') return pintarResumen();
-  const cual = cbPaso, sel = cbSel[cual], n = cupo(cual), pr = prendasCombo(cual === 'prendas' ? cbC.prendas : cbC.regalo);
+  const cual = cbPaso, sel = cbSel[cual], n = cupo(cual), pr = cual === 'prendas' ? opcionesCombo(cbC) : regalosCombo(cbC);
   const slots = Array.from({length: n}, (_, k) => sel[k]
     ? `<div class="slot${cual === 'regalo' ? ' gift' : ''}"><img src="${esc(sel[k].img)}" alt=""><div><b>${esc(sel[k].nombre)}</b><small>Talla ${esc(sel[k].talla)}${sel[k].color ? ' · ' + esc(sel[k].color) : ''}</small></div><button class="x" data-cbrm="${k}" aria-label="Quitar ${esc(sel[k].nombre)}"><svg class="ic"><use href="#i-x"/></svg></button></div>`
     : `<div class="slot vacio">${cual === 'regalo' ? 'Regalo' : 'Prenda'} ${k + 1}</div>`).join('');
@@ -1756,7 +1752,7 @@ function sumarAlCombo(p, talla, color){
   return true;
 }
 function abrirPick(id){
-  const p = productos.find(x => x.id === id); if (!p) return;
+  const p = (cbPaso === 'regalo' ? regalosCombo(cbC) : opcionesCombo(cbC)).find(x => x.id === id); if (!p) return;
   const disp = disponiblesDe(p), co = coloresDe(p);
   if (disp.length === 1 && co.length <= 1) return sumarAlCombo(p, disp[0], co[0]?.n);
   pkP = p; pkTalla = disp.length === 1 ? disp[0] : null; pkColor = co[0]?.n || null;
