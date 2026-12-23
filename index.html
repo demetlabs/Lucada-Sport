@@ -1542,8 +1542,8 @@ $('#mColors').addEventListener('click', e => {
 $('#mAdd').onclick = () => { if (!currentSize) return; addToCart(current.id, currentSize, currentColor); closeModal(); };
 $('#mWa').onclick = () => {
   const det = [currentSize ? `talla ${currentSize}` : '', currentColor ? `color ${currentColor}` : ''].filter(Boolean).join(', ');
-  if (agotado(current)) wa(`Hola Lucada Sport, ¿cuándo vuelve a estar disponible ${current.nombre}?\n${enlaceDe(current.id)}`);
-  else wa(`Hola Lucada Sport, me interesa: ${current.nombre} (${det}) - ${money(current.precio)}\n${enlaceDe(current.id, currentColor, currentSize)}`);
+  if (agotado(current)) wa(`Hola Lucada Sport, ¿cuándo vuelve a estar disponible ${current.nombre}?`);
+  else wa(`Hola Lucada Sport, me interesa: ${current.nombre} (${det}) - ${money(current.precio)}`);
 };
 $('#mShare').onclick = async () => {
   const url = enlaceDe(current.id, currentColor, currentSize);
@@ -1630,8 +1630,14 @@ document.addEventListener('keydown', e => {
 /* =================== COMBOS DE OFERTA =================== */
 /* cada combo trae sus propias prendas (con fotos, tallas y colores), independientes del catálogo */
 const itemsDe = (lista, etiqueta) => (Array.isArray(lista) ? lista : [])
-  .filter(it => it && it.id && it.disponible !== false && (it.fotos || []).length && (it.tallas || []).length)
-  .map(it => ({id: it.id, nombre: it.nombre, imagenes: it.fotos, tallas: it.tallas, tallasAgotadas: [], colores: (it.colores || []).map(c => ({n: c.n, h: c.h})), categoria: etiqueta}));
+  .map(it => {
+    if (!it || !it.id || it.disponible === false || !(it.tallas || []).length) return null;
+    const cols = (it.colores || []).map(c => ({n: c.n, h: c.h, fotos: /^https:\/\//i.test(c.foto || '') ? [c.foto] : []}));
+    const gen = (it.fotos || []).filter(Boolean), img = gen.length ? gen : cols.flatMap(c => c.fotos);
+    if (!img.length) return null;
+    /* cada color puede tener su propia foto: al elegirlo se muestra esa foto */
+    return {id: it.id, nombre: it.nombre, imagenes: img, tallas: it.tallas, tallasAgotadas: [], colores: cols, categoria: etiqueta};
+  }).filter(Boolean);
 const opcionesCombo = c => itemsDe(c.opciones, 'Prenda del combo');
 const regalosCombo = c => c.regalo && c.regalo.activo ? itemsDe(c.regalo.opciones, 'Regalo') : [];
 const tieneRegalo = c => regalosCombo(c).length > 0;
@@ -1747,7 +1753,7 @@ $('#cbIn').addEventListener('click', e => {
   const go = e.target.closest('[data-cbgo]'); if (go) { if (go.dataset.cbgo === 'regalo') cbSinRegalo = false; return irPaso(go.dataset.cbgo); }
   if (e.target.closest('#cbWa')) {
     const {items, regalo} = itemsCombo();
-    wa(`Hola Lucada Sport, quiero este combo:\n\n${lineaPedido({tipo: 'combo', comboId: cbC.id, qty: 1, nombre: 'Combo: ' + cbC.nombre, precio: cbC.precio, items, regalo})}\n\n*Total: ${money(cbC.precio)}*\n${enlaceCombo(cbC.id)}`);
+    wa(`Hola Lucada Sport, quiero este combo:\n\n${lineaPedido({tipo: 'combo', comboId: cbC.id, qty: 1, nombre: 'Combo: ' + cbC.nombre, precio: cbC.precio, items, regalo})}\n\n*Total: ${money(cbC.precio)}*`);
   }
 });
 
@@ -1803,10 +1809,10 @@ document.addEventListener('keydown', e => {
 /* línea de cada producto o combo en el mensaje de WhatsApp */
 function lineaPedido(i){
   if (i.tipo === 'combo') {
-    const d = (x, pre = '') => `   - ${pre}${x.nombre} (talla ${x.talla}${x.color ? ', ' + x.color : ''})` + (i.comboId && x.id ? `\n     ${enlaceItemCombo(i.comboId, x)}` : '');
+    const d = (x, pre = '') => `   - ${pre}${x.nombre} (talla ${x.talla}${x.color ? ', ' + x.color : ''})`;
     return [`• ${i.qty}x ${i.nombre} - ${money(i.precio * i.qty)}`, ...(i.items || []).map(x => d(x)), ...(i.regalo || []).map(x => d(x, 'REGALO: '))].join('\n');
   }
-  return `• ${i.qty}x ${i.nombre} (talla ${i.talla}${i.color ? ', ' + i.color : ''}) - ${money(i.precio*i.qty)}` + (i.id ? `\n  ${enlaceDe(i.id, i.color, i.talla)}` : '');
+  return `• ${i.qty}x ${i.nombre} (talla ${i.talla}${i.color ? ', ' + i.color : ''}) - ${money(i.precio*i.qty)}`;
 }
 
 renderCart();
