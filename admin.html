@@ -709,9 +709,9 @@ select.sel{min-height:46px;border-radius:14px;border:1.5px solid var(--line);bac
 
     <div class="box">
       <h4>Prendas del combo</h4>
-      <p class="hint" style="margin:-6px 0 0">Sube cada prenda que el cliente puede elegir, con sus fotos, tallas y colores. Son solo para este combo: no aparecen en el catálogo.</p>
+      <p class="hint" style="margin:-6px 0 0">Puedes <b>elegir productos que ya están en el catálogo</b> (usan sus fotos, tallas, colores, descripción y stock) o <b>subir prendas nuevas</b> solo para este combo, que no aparecen en el catálogo.</p>
       <div class="ilist" id="cItems"></div>
-      <button type="button" class="btn btn-line" id="cAddItem"><svg class="ic"><use href="#i-plus"/></svg>Agregar prenda al combo</button>
+      <div class="mini-acts"><button type="button" class="btn btn-line" id="cPickCat" style="flex:1"><svg class="ic"><use href="#i-box"/></svg>Elegir del catálogo</button><button type="button" class="btn btn-line" id="cAddItem" style="flex:1"><svg class="ic"><use href="#i-plus"/></svg>Subir prenda nueva</button></div>
     </div>
 
     <div class="box">
@@ -722,9 +722,9 @@ select.sel{min-height:46px;border-radius:14px;border:1.5px solid var(--line);bac
           <div class="f"><label for="cRegCant">Prendas de regalo</label><input id="cRegCant" type="number" inputmode="numeric" min="1" max="5" step="1" value="1"></div>
           <div class="f"><label for="cRegTxt">Texto del regalo <span class="hint">(opcional)</span></label><input id="cRegTxt" type="text" maxlength="40" placeholder="Ej.: Short de regalo"></div>
         </div>
-        <p class="hint" style="margin:0">Sube las prendas que el cliente puede elegir de regalo, con sus fotos, tallas y colores:</p>
+        <p class="hint" style="margin:0">Elige del catálogo o sube las prendas que el cliente puede escoger de regalo:</p>
         <div class="ilist" id="cRegItems"></div>
-        <button type="button" class="btn btn-line" id="cAddReg"><svg class="ic"><use href="#i-plus"/></svg>Agregar prenda de regalo</button>
+        <div class="mini-acts"><button type="button" class="btn btn-line" id="cPickCatReg" style="flex:1"><svg class="ic"><use href="#i-box"/></svg>Elegir del catálogo</button><button type="button" class="btn btn-line" id="cAddReg" style="flex:1"><svg class="ic"><use href="#i-plus"/></svg>Subir prenda nueva</button></div>
       </div>
     </div>
 
@@ -762,6 +762,7 @@ select.sel{min-height:46px;border-radius:14px;border:1.5px solid var(--line);bac
     </div>
     <div class="box">
       <div class="f"><label for="iNombre">Nombre de la prenda</label><input id="iNombre" type="text" maxlength="60" placeholder="Ej.: Polo dry fit"></div>
+      <div class="f"><label for="iDesc">Descripción <span class="hint">(opcional)</span></label><textarea id="iDesc" rows="3" maxlength="600" placeholder="Ej.: Tela dry fit que no guarda el sudor, corte regular."></textarea><span class="hint">El cliente la ve al elegir esta prenda en el combo.</span></div>
       <div class="f"><label>Tallas</label><div class="chips" id="iTallas"></div>
         <div class="colnew"><label class="sr" for="iTallaNew">Otra talla</label><input id="iTallaNew" type="text" maxlength="8" placeholder="Otra talla (ej.: Única)"><button type="button" class="btn btn-sm btn-line" id="iTallaAdd">Agregar</button></div></div>
       <div class="f"><label>Colores <span class="hint">(opcional)</span></label>
@@ -1695,8 +1696,10 @@ $('#fAj').addEventListener('submit', async e => {
 /* Se guardan en ajustes/tienda → combos (no hace falta cambiar las reglas de Firebase).
    Cada combo tiene sus propias prendas (opciones) y prendas de regalo, con fotos, tallas y colores. */
 const combosDe = () => Array.isArray(ajustes.combos) ? ajustes.combos : [];
-const fotoItem = it => (it.fotos || [])[0] || ((it.colores || []).find(c => c.foto) || {}).foto || '';
-const itemOk = it => it && it.disponible !== false && fotoItem(it) && (it.tallas || []).length;
+const prodRef = it => it && it.ref ? productos.find(p => p.id === it.ref) : null;
+const fotoItem = it => { if (it.ref) { const p = prodRef(it); return p ? fotosLista(p)[0] || '' : ''; } return (it.fotos || [])[0] || ((it.colores || []).find(c => c.foto) || {}).foto || ''; };
+const itemOk = it => { if (it && it.ref) { const p = prodRef(it); return !!p && p.visible !== false && !sinStock(p); } return it && it.disponible !== false && fotoItem(it) && (it.tallas || []).length; };
+const nombreItem = it => it.ref ? (prodRef(it)?.nombre || 'Producto eliminado') : it.nombre;
 const enlaceCombo = id => new URL('./?combo=' + encodeURIComponent(id), location.href).href;
 const nuevoId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function pintarCombos(){
@@ -1768,7 +1771,12 @@ function pintarCImg(){
 }
 function pintarItems(cual){
   const l = cual === 'reg' ? cRegOps : cOps, root = $(cual === 'reg' ? '#cRegItems' : '#cItems');
-  root.innerHTML = l.length ? l.map((it, k) => `<div class="irow">
+  root.innerHTML = l.length ? l.map((it, k) => it.ref ? (() => { const p = prodRef(it); return `<div class="irow">
+      <img src="${esc(fotoItem(it))}" alt="">
+      <div class="nm"><b>${esc(nombreItem(it))}</b><small><span class="pill" style="font-size:11px;padding:1px 7px">Del catálogo</span> ${p ? `${esc(p.categoria || '')} · Tallas ${esc(tallasDe(p).join(', '))}` : ''}</small>${!p ? '<small class="out"> · Ya no existe</small>' : p.visible === false ? '<small class="out"> · Oculto en la tienda</small>' : sinStock(p) ? '<small class="out"> · Agotado</small>' : ''}</div>
+      <button type="button" class="icon-btn" data-iup="${cual}:${k}" aria-label="Subir ${esc(nombreItem(it))}" ${k === 0 ? 'disabled' : ''}><svg class="ic"><use href="#i-up"/></svg></button>
+      <button type="button" class="icon-btn" data-irm="${cual}:${k}" aria-label="Quitar ${esc(nombreItem(it))}" style="color:var(--bad)"><svg class="ic"><use href="#i-trash"/></svg></button>
+    </div>`; })() : `<div class="irow">
       <img src="${esc(fotoItem(it))}" alt="">
       <div class="nm"><b>${esc(it.nombre)}</b><small>Tallas ${esc((it.tallas || []).join(', '))}${(it.colores || []).length ? ` · ${it.colores.length} ${it.colores.length === 1 ? 'color' : 'colores'}` : ''} · ${(it.fotos || []).length + (it.colores || []).filter(c => c.foto).length} ${((it.fotos || []).length + (it.colores || []).filter(c => c.foto).length) === 1 ? 'foto' : 'fotos'}</small>${it.disponible === false ? '<small class="out"> · Agotada</small>' : ''}</div>
       <button type="button" class="icon-btn" data-iup="${cual}:${k}" aria-label="Subir ${esc(it.nombre)}" ${k === 0 ? 'disabled' : ''}><svg class="ic"><use href="#i-up"/></svg></button>
@@ -1788,6 +1796,46 @@ $('#fCombo').addEventListener('input', () => csucio = true);
 $('#cImgUp').onclick = () => { if (!cldListo()) return toast('Primero configura Cloudinary', 'bad'); portadaObjetivo = 'combo'; $('#fileOne').click(); };
 $('#cImgRm').onclick = () => { cImg = ''; csucio = true; pintarCImg(); };
 $('#cAddItem').onclick = () => abrirItem('ops', -1);
+/* elegir productos que ya están en el catálogo */
+function elegirCatalogo(titulo, actuales){
+  return new Promise(res => {
+    const sel = new Set(actuales), root = $('#dlgRoot'); let q = '';
+    root.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ecT"><div class="dlg-card" style="width:min(100%,520px)">
+      <h3 id="ecT">${esc(titulo)}</h3>
+      <p>Marca los productos que entran. Se usan con sus fotos, tallas, colores, descripción y stock del catálogo.</p>
+      <label class="search" style="max-width:none;flex:none"><svg class="ic"><use href="#i-search"/></svg><span class="sr">Buscar producto</span><input type="search" id="ecQ" placeholder="Buscar producto"></label>
+      <div class="plpick" id="ecList"></div>
+      <span class="selcount" id="ecN"></span>
+      <div class="acts"><button class="btn btn-line" data-r="0">Cancelar</button><button class="btn btn-navy" data-r="1">Listo</button></div>
+    </div></div>`;
+    const pintar = () => {
+      const l = productos.filter(p => (p.nombre || '').toLowerCase().includes(q.toLowerCase()) || (p.categoria || '').toLowerCase().includes(q.toLowerCase()));
+      $('#ecList').innerHTML = l.map(p => { const ok = p.visible !== false && !sinStock(p); return `<label class="${ok ? '' : 'na'}"><input type="checkbox" data-ep="${esc(p.id)}" ${sel.has(p.id) ? 'checked' : ''}><img src="${esc(fotosLista(p)[0] || '')}" alt=""><span>${esc(p.nombre || 'Sin nombre')}<small>${esc(p.categoria || 'Sin categoría')} · ${money(p.precio)}${p.visible === false ? ' · oculto' : sinStock(p) ? ' · agotado' : ''}</small></span></label>`; }).join('') || '<p class="hint" style="padding:8px">Ningún producto coincide.</p>';
+      $('#ecN').textContent = `${sel.size} ${sel.size === 1 ? 'producto elegido' : 'productos elegidos'}`;
+    };
+    pintar(); setTimeout(() => $('#ecQ').focus(), 30);
+    $('#ecQ').addEventListener('input', e => { q = e.target.value; pintar(); });
+    $('#ecList').addEventListener('change', e => { const c = e.target.closest('[data-ep]'); if (!c) return; c.checked ? sel.add(c.dataset.ep) : sel.delete(c.dataset.ep); $('#ecN').textContent = `${sel.size} ${sel.size === 1 ? 'producto elegido' : 'productos elegidos'}`; });
+    const cerrar = v => { root.innerHTML = ''; document.removeEventListener('keydown', key, true); res(v); };
+    const key = e => { if (e.key === 'Escape') { e.stopImmediatePropagation(); cerrar(null); } };
+    document.addEventListener('keydown', key, true);
+    root.querySelector('.dlg').addEventListener('click', e => {
+      const b = e.target.closest('[data-r]');
+      if (b) cerrar(b.dataset.r === '1' ? [...sel] : null); else if (e.target.classList.contains('dlg')) cerrar(null);
+    });
+  });
+}
+async function pickCatalogo(cual){
+  const l = cual === 'reg' ? cRegOps : cOps;
+  const r = await elegirCatalogo(cual === 'reg' ? 'Regalo: elegir del catálogo' : 'Elegir del catálogo', l.filter(x => x.ref).map(x => x.ref));
+  if (!r) return;
+  const nuevo = l.filter(x => !x.ref || r.includes(x.ref));
+  r.forEach(id => { if (!nuevo.some(x => x.ref === id)) nuevo.push({ref: id}); });
+  l.splice(0, l.length, ...nuevo);
+  csucio = true; pintarItems(cual); toast('Lista del combo actualizada', 'ok');
+}
+$('#cPickCat').onclick = () => pickCatalogo('ops');
+$('#cPickCatReg').onclick = () => pickCatalogo('reg');
 $('#cAddReg').onclick = () => abrirItem('reg', -1);
 ['#cItems', '#cRegItems'].forEach(id => $(id).addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -1795,7 +1843,7 @@ $('#cAddReg').onclick = () => abrirItem('reg', -1);
   const l = cual === 'reg' ? cRegOps : cOps, i = +k;
   if (b.dataset.ied) return abrirItem(cual, i);
   if (b.dataset.iup) { [l[i - 1], l[i]] = [l[i], l[i - 1]]; }
-  if (b.dataset.irm) { if (!(await dialogo({titulo: `¿Quitar "${l[i].nombre}"?`, texto: 'Se quita de este combo cuando guardes.', ok: 'Quitar', peligro: true}))) return; l.splice(i, 1); }
+  if (b.dataset.irm) { if (!(await dialogo({titulo: `¿Quitar "${nombreItem(l[i])}"?`, texto: 'Se quita de este combo cuando guardes.', ok: 'Quitar', peligro: true}))) return; l.splice(i, 1); }
   csucio = true; pintarItems(cual);
 }));
 function abrirCombo(c, idx = -1, esCopia = false){
@@ -1912,7 +1960,7 @@ function abrirItem(cual, idx){
   iCual = cual; iIdx = idx;
   const it = idx >= 0 ? (cual === 'reg' ? cRegOps : cOps)[idx] : null;
   $('#isTitle').textContent = it ? 'Editar prenda' : (cual === 'reg' ? 'Nueva prenda de regalo' : 'Nueva prenda del combo');
-  $('#iNombre').value = it?.nombre || '';
+  $('#iNombre').value = it?.nombre || ''; $('#iDesc').value = it?.descripcion || '';
   iFotos = (it?.fotos || []).map(url => ({url, estado: 'ok'}));
   iTallas = it ? [...(it.tallas || [])] : ['S', 'M', 'L'];
   iCols = it ? (it.colores || []).map(c => ({n: c.n, h: c.h, foto: c.foto ? {url: c.foto, estado: 'ok'} : null})) : [];
@@ -1960,7 +2008,7 @@ $('#isSave').onclick = () => {
   if (!nombre) { $('#iNombre').focus(); return toast('Ponle un nombre a la prenda', 'bad'); }
   if (!iTallas.length) return toast('Elige al menos una talla', 'bad');
   const l = iCual === 'reg' ? cRegOps : cOps, prev = iIdx >= 0 ? l[iIdx] : null;
-  const it = {id: prev?.id || nuevoId('i'), nombre, fotos: iFotos.filter(f => f.url).map(f => f.url), tallas: [...iTallas], colores: iCols.map(c => ({n: c.n, h: c.h, foto: c.foto && c.foto.url && c.foto.estado === 'ok' ? c.foto.url : ''})), disponible: $('#iDisp').checked};
+  const it = {id: prev?.id || nuevoId('i'), nombre, descripcion: norm($('#iDesc').value), fotos: iFotos.filter(f => f.url).map(f => f.url), tallas: [...iTallas], colores: iCols.map(c => ({n: c.n, h: c.h, foto: c.foto && c.foto.url && c.foto.estado === 'ok' ? c.foto.url : ''})), disponible: $('#iDisp').checked};
   if (iIdx >= 0) l[iIdx] = it; else l.push(it);
   csucio = true; pintarItems(iCual); cerrarItem(true);
   toast(iIdx >= 0 ? 'Prenda actualizada' : 'Prenda agregada al combo', 'ok');
