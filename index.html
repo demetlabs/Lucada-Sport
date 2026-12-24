@@ -493,6 +493,16 @@ footer{background:var(--navy-950);color:#aab7d0;padding:56px 24px 28px}
 .slot .x{width:32px;height:32px;flex:none}
 .slot.vacio{border-style:dashed;justify-content:center;color:var(--mut);font-weight:700;font-size:14px;background:transparent}
 .slot.gift{border-color:#a7f3d0;background:#ecfdf5}
+button.slot{font:inherit;text-align:left;cursor:pointer;width:100%}
+.slot.vacio{flex-direction:column;gap:2px;opacity:.6}
+.slot.vacio small{font-weight:600;font-size:12px}
+.slot.activo{opacity:1;border:2px solid var(--blue);border-style:solid;background:#eef4ff;color:var(--blue);box-shadow:0 0 0 4px rgba(37,99,235,.14);animation:slotPulse 1.6s ease-in-out infinite}
+.slot.activo small{color:var(--blue)}
+@keyframes slotPulse{0%,100%{box-shadow:0 0 0 3px rgba(37,99,235,.12)}50%{box-shadow:0 0 0 7px rgba(37,99,235,.2)}}
+button.slot.lleno:hover{border-color:var(--blue)}
+.cb-grid.flash .cbi{animation:gridFlash .9s ease}
+@keyframes gridFlash{0%{box-shadow:0 0 0 0 rgba(37,99,235,0)}35%{box-shadow:0 0 0 4px rgba(37,99,235,.35)}100%{box-shadow:0 0 0 0 rgba(37,99,235,0)}}
+@media (prefers-reduced-motion:reduce){.slot.activo,.cb-grid.flash .cbi{animation:none}}
 .cb-sub{font-family:var(--display);font-stretch:110%;font-weight:800;font-size:19px;margin:6px 0 12px}
 .cb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
 .cbi{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;text-align:left;display:flex;flex-direction:column;transition:border-color .2s,transform .2s}
@@ -1716,9 +1726,10 @@ function pintarArmador(){
   const nx = $('#cbNext');
   if (cbPaso === 'resumen') return pintarResumen();
   const cual = cbPaso, sel = cbSel[cual], n = cupo(cual), pr = cual === 'prendas' ? opcionesCombo(cbC) : regalosCombo(cbC);
+  const etq = cual === 'regalo' ? 'Regalo' : 'Prenda';
   const slots = Array.from({length: n}, (_, k) => sel[k]
-    ? `<div class="slot${cual === 'regalo' ? ' gift' : ''}"><img src="${esc(sel[k].img)}" alt=""><div><b>${esc(sel[k].nombre)}</b><small>Talla ${esc(sel[k].talla)}${sel[k].color ? ' · ' + esc(sel[k].color) : ''}</small></div><button class="x" data-cbrm="${k}" aria-label="Quitar ${esc(sel[k].nombre)}"><svg class="ic"><use href="#i-x"/></svg></button></div>`
-    : `<div class="slot vacio">${cual === 'regalo' ? 'Regalo' : 'Prenda'} ${k + 1}</div>`).join('');
+    ? `<div class="slot lleno${cual === 'regalo' ? ' gift' : ''}" data-cbed="${k}" role="button" tabindex="0" aria-label="Cambiar ${etq.toLowerCase()} ${k + 1}: ${esc(sel[k].nombre)}"><img src="${esc(sel[k].img)}" alt=""><div><b>${esc(sel[k].nombre)}</b><small>Talla ${esc(sel[k].talla)}${sel[k].color ? ' · ' + esc(sel[k].color) : ''}</small></div><button class="x" data-cbrm="${k}" aria-label="Quitar ${esc(sel[k].nombre)}"><svg class="ic"><use href="#i-x"/></svg></button></div>`
+    : `<button type="button" class="slot vacio${k === sel.length ? ' activo' : ''}" data-cbslot="${k}" aria-label="Elegir ${etq.toLowerCase()} ${k + 1}">${etq} ${k + 1}${k === sel.length ? '<small>Toca para elegir</small>' : ''}</button>`).join('');
   $('#cbIn').innerHTML = `
     <p class="cb-lead">${cual === 'prendas'
       ? `Elige <b>${n} ${n > 1 ? 'prendas' : 'prenda'}</b>. Puedes repetir un modelo en otro color o talla.`
@@ -1767,6 +1778,9 @@ $('#cbIn').addEventListener('click', e => {
   const rm = e.target.closest('[data-cbrm]');
   if (rm) { cbSel[cbPaso].splice(+rm.dataset.cbrm, 1); return pintarArmador(); }
   const p = e.target.closest('[data-cbp]'); if (p) return abrirPick(p.dataset.cbp);
+  if (e.target.closest('[data-cbslot]')) return irAPrendas();
+  const ed = e.target.closest('[data-cbed]');
+  if (ed) { const x = cbSel[cbPaso][+ed.dataset.cbed]; if (!x) return; abrirPick(x.id, x.talla, x.color || ''); pkReemplazo = +ed.dataset.cbed; return pintarPick(); }
   if (e.target.closest('#cbSkip')) { cbSinRegalo = true; cbSel.regalo = []; return irPaso('resumen'); }
   const go = e.target.closest('[data-cbgo]'); if (go) { if (go.dataset.cbgo === 'regalo') cbSinRegalo = false; return irPaso(go.dataset.cbgo); }
   if (e.target.closest('#cbWa')) {
@@ -1777,8 +1791,22 @@ $('#cbIn').addEventListener('click', e => {
 
 /* ---- elegir talla y color de una prenda del combo ---- */
 let pkP = null, pkTalla = null, pkColor = null;
+let pkReemplazo = -1;
+$('#cbIn').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-cbed]')) { e.preventDefault(); e.target.click(); } });
+function irAPrendas(){
+  const pr = cbPaso === 'regalo' ? regalosCombo(cbC) : opcionesCombo(cbC);
+  if (pr.length === 1) return abrirPick(pr[0].id);
+  const g = $('#cbIn .cb-grid'); if (!g) return;
+  const top = g.getBoundingClientRect().top - $('#cbBody').getBoundingClientRect().top + $('#cbBody').scrollTop - 70;
+  $('#cbBody').scrollTo({top, behavior: 'smooth'});
+  g.classList.remove('flash'); void g.offsetWidth; g.classList.add('flash');
+}
 function sumarAlCombo(p, talla, color){
   const sel = cbSel[cbPaso];
+  if (pkReemplazo >= 0 && sel[pkReemplazo]) {
+    sel[pkReemplazo] = {id: p.id, nombre: p.nombre, talla, color: color || null, img: fotosColor(p, color)[0]};
+    pkReemplazo = -1; toast(`Cambiado: ${p.nombre} (${talla}${color ? ', ' + color : ''})`); pintarArmador(); return true;
+  }
   if (sel.length >= cupo(cbPaso)) { toast(cbPaso === 'regalo' ? 'Ya elegiste tu regalo: quita uno para cambiarlo' : 'Ya completaste el combo: quita una prenda para cambiarla'); return false; }
   sel.push({id: p.id, nombre: p.nombre, talla, color: color || null, img: fotosColor(p, color)[0]});
   const lleno = sel.length >= cupo(cbPaso);
@@ -1811,9 +1839,9 @@ function pintarPick(){
     : `<button class="size out" disabled type="button" title="Talla agotada">${esc(t)}</button>`).join('');
   const sel = cbSel[cbPaso], n = cupo(cbPaso);
   $('#cbpAdd').disabled = !pkTalla; $('#cbpAdd').style.opacity = pkTalla ? '' : .5;
-  $('#cbpAdd').textContent = pkTalla ? `Agregar ${cbPaso === 'regalo' ? 'como regalo' : 'al combo'} (${Math.min(sel.length + 1, n)} de ${n})` : 'Elige una talla';
+  $('#cbpAdd').textContent = !pkTalla ? 'Elige una talla' : pkReemplazo >= 0 ? `Cambiar ${cbPaso === 'regalo' ? 'regalo' : 'prenda'} ${pkReemplazo + 1}` : `Agregar ${cbPaso === 'regalo' ? 'como regalo' : 'al combo'} (${Math.min(sel.length + 1, n)} de ${n})`;
 }
-function cerrarPick(){ $('#cbp').classList.remove('open'); pkP = null; }
+function cerrarPick(){ $('#cbp').classList.remove('open'); pkP = null; pkReemplazo = -1; }
 $('#cbpClose').onclick = cerrarPick;
 $('#cbp').addEventListener('click', e => {
   if (e.target.id === 'cbp') return cerrarPick();
